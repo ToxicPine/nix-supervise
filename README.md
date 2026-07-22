@@ -9,6 +9,11 @@
 Unified declarative service supervision that runs on Linux, macOS, and inside
 containers, powered by s6/s6-rc.
 
+In a `nix-supervise` configuration, you declare programs that should run
+continuously as services. s6 is the process supervisor: it starts each program,
+monitors its process, and starts it again if it exits while the service should
+be up.
+
 `nix-supervise` renders [Nixpkgs modular service](https://nixos.org/manual/nixos/unstable/#modular-services)
 declarations for s6/s6-rc. Nix defines the processes and their dependencies;
 s6 supervises them, while s6-rc handles readiness-aware startup, updates, and
