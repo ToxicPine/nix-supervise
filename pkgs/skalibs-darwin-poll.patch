@@ -1,0 +1,13 @@
+diff --git a/src/libstddjb/iopause.c b/src/libstddjb/iopause.c
+index 0f4b3ec..6d7bff1 100644
+--- a/src/libstddjb/iopause.c
++++ b/src/libstddjb/iopause.c
+@@ -11,7 +11,7 @@ iopause_func_ref const iopause_ = &iopause_ppoll ;
+ 
+ #include <skalibs/config.h>
+ 
+-#if defined(SKALIBS_FLAG_PREFERSELECT) || defined(__APPLE__)
++#if defined(SKALIBS_FLAG_PREFERSELECT)
+ 
+ iopause_func_ref const iopause_ = &iopause_select ;
+ 
