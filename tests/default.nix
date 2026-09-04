@@ -298,6 +298,39 @@ let
       };
     mkEvaluationCheck "nix-supervise-host-adapter-validation";
 
+  standaloneSystemServicesEvaluation =
+    let
+      evaluation = self.lib.evalSystemServices {
+        inherit pkgs;
+        modules = [
+          {
+            supervision.system = {
+              stateDirectory = "/data/supervision";
+              services.database.process.argv = [
+                "${pkgs.coreutils}/bin/sleep"
+                "infinity"
+              ];
+            };
+          }
+        ];
+      };
+      systemConfiguration = evaluation.config.supervision.system;
+      rejected = self.lib.evalSystemServices {
+        inherit pkgs;
+        modules = [
+          { supervision.system.tree.runtimeDirectory = "/run/nix-supervise/users/system"; }
+        ];
+      };
+    in
+    assert systemConfiguration.treeContract.runtime.path == "/run/nix-supervise/system";
+    assert systemConfiguration.treeContract.stateDirectory == "/data/supervision";
+    assert systemConfiguration.services.database.s6.runtimeName == "system-8-database";
+    assert lib.hasSuffix "/bin/nix-supervise-system-apply-current" (
+      lib.getExe' systemConfiguration.applyPackage "nix-supervise-system-apply-current"
+    );
+    assert !(builtins.tryEval rejected.config.supervision.system.applyPackage.drvPath).success;
+    mkEvaluationCheck "nix-supervise-standalone-system-services-evaluation";
+
   nixosEvaluation =
     let
       configuration = nixpkgs.lib.nixosSystem {
@@ -642,6 +675,7 @@ let
     host-adapter-validation = hostAdapterValidation;
     inherit lifecycle;
     manifest-graph-evaluation = manifestGraphEvaluation;
+    standalone-system-services-evaluation = standaloneSystemServicesEvaluation;
     inherit (projectPackages) runtimeTools;
     schema-validation = schemaValidation;
     tree-runner-lifecycle = treeRunnerLifecycle;
