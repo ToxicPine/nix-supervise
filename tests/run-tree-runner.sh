@@ -55,3 +55,24 @@ kill -TERM "${tree_pid}"
 wait "${tree_pid}"
 tree_pid=""
 test ! -e "${tree_directory}/scan-ready"
+
+# Readiness notification: one newline on the requested descriptor once the
+# scan answers, then end of file.
+expect_status 2 "${tree_runner}/bin/nix-supervise-tree-run" -n invalid fixed "${tree_owner}" "${tree_directory}"
+notification_fifo="${test_root}/notification"
+mkfifo -m 0600 "${notification_fifo}"
+"${tree_runner}/bin/nix-supervise-tree-run" -n 3 fixed "${tree_owner}" "${tree_directory}" 3>"${notification_fifo}" &
+tree_pid=$!
+exec {notification_reader}<"${notification_fifo}"
+IFS= read -r -t 5 -u "${notification_reader}" notification_line
+test -z "${notification_line}"
+test -e "${tree_directory}/scan-ready"
+if IFS= read -r -t 5 -u "${notification_reader}" _trailing; then
+  echo "expected end of file after the readiness notification" >&2
+  exit 1
+fi
+exec {notification_reader}<&-
+"${tree_runner}/bin/nix-supervise-tree-wait" "${tree_directory}" 5000
+kill -TERM "${tree_pid}"
+wait "${tree_pid}"
+tree_pid=""

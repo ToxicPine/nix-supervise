@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tree_runtime_directory="${1:?usage: nix-supervise-tree-run-owned RUNTIME_DIRECTORY}"
+usage="usage: nix-supervise-tree-run-owned [-n NOTIFICATION_FD] RUNTIME_DIRECTORY"
+notification_fd=""
+while getopts ":n:" option; do
+  case "${option}" in
+    n) notification_fd="${OPTARG}" ;;
+    *)
+      echo "${usage}" >&2
+      exit 2
+      ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+tree_runtime_directory="${1:?${usage}}"
 scan_directory="${tree_runtime_directory}/scan"
 ready_marker="${tree_runtime_directory}/scan-ready"
 shutdown_timeout_ms="${NIX_SUPERVISE_SHUTDOWN_TIMEOUT_MS:-30000}"
@@ -9,6 +22,10 @@ start_timeout_ms="${NIX_SUPERVISE_START_TIMEOUT_MS:-30000}"
 
 if [[ ! "${start_timeout_ms}" =~ ^[0-9]+$ ]]; then
   echo "nix-supervise-tree-run-owned: start timeout must be milliseconds" >&2
+  exit 2
+fi
+if [[ -n "${notification_fd}" && ! "${notification_fd}" =~ ^[0-9]+$ ]]; then
+  echo "nix-supervise-tree-run-owned: notification fd must be a number" >&2
   exit 2
 fi
 
@@ -42,7 +59,13 @@ shutdown_tree() {
 rm -f "${readiness_fifo}"
 mkfifo -m 0600 "${readiness_fifo}"
 
-s6-svscan -d 3 "${scan_directory}" 3>"${readiness_fifo}" &
+if [[ -n "${notification_fd}" ]]; then
+  # Close the notification descriptor first: it may be 3, which the scan then
+  # receives as its readiness pipe.
+  s6-svscan -d 3 "${scan_directory}" {notification_fd}>&- 3>"${readiness_fifo}" &
+else
+  s6-svscan -d 3 "${scan_directory}" 3>"${readiness_fifo}" &
+fi
 scan_pid=$!
 
 scan_ready=0
@@ -51,6 +74,12 @@ if IFS= read -r -t "${start_timeout_seconds}" <"${readiness_fifo}"; then
   if s6-svscanctl -a "${scan_directory}" >/dev/null 2>&1; then
     : >"${ready_marker}"
     scan_ready=1
+    # Readiness notification in the s6 convention: one newline on the
+    # host-provided descriptor, then close it so the host sees end of file.
+    if [[ -n "${notification_fd}" ]]; then
+      printf "\n" >&"${notification_fd}" || true
+      exec {notification_fd}>&-
+    fi
   fi
 fi
 rm -f "${readiness_fifo}"

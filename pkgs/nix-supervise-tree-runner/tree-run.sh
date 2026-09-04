@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-runtime_mode="${1:?usage: nix-supervise-tree-run user|fixed OWNER RUNTIME_ROOT_OR_DIRECTORY}"
-tree_owner="${2:?usage: nix-supervise-tree-run user|fixed OWNER RUNTIME_ROOT_OR_DIRECTORY}"
-runtime_location="${3:?usage: nix-supervise-tree-run user|fixed OWNER RUNTIME_ROOT_OR_DIRECTORY}"
+usage="usage: nix-supervise-tree-run [-n NOTIFICATION_FD] user|fixed OWNER RUNTIME_ROOT_OR_DIRECTORY"
+notification_fd=""
+while getopts ":n:" option; do
+  case "${option}" in
+    n) notification_fd="${OPTARG}" ;;
+    *)
+      echo "${usage}" >&2
+      exit 2
+      ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+runtime_mode="${1:?${usage}}"
+tree_owner="${2:?${usage}}"
+runtime_location="${3:?${usage}}"
 
 if [[ "${runtime_mode}" != "user" && "${runtime_mode}" != "fixed" ]]; then
   echo "nix-supervise-tree-run: runtime mode must be user or fixed" >&2
@@ -11,6 +24,10 @@ if [[ "${runtime_mode}" != "user" && "${runtime_mode}" != "fixed" ]]; then
 fi
 if [[ "${runtime_location}" != /* || "${runtime_location}" == "/" ]]; then
   echo "nix-supervise-tree-run: runtime location must be a non-root absolute path" >&2
+  exit 2
+fi
+if [[ -n "${notification_fd}" && ! "${notification_fd}" =~ ^[0-9]+$ ]]; then
+  echo "nix-supervise-tree-run: notification fd must be a number" >&2
   exit 2
 fi
 
@@ -88,8 +105,14 @@ else
     "${tree_runtime_directory}/scan/.s6-svscan"
 fi
 
+owned_arguments=()
+if [[ -n "${notification_fd}" ]]; then
+  owned_arguments+=(-n "${notification_fd}")
+fi
+owned_arguments+=("${tree_runtime_directory}")
+
 if [[ "${current_uid}" == "0" ]]; then
-  exec s6-setuidgid "${tree_owner}" nix-supervise-tree-run-owned "${tree_runtime_directory}"
+  exec s6-setuidgid "${tree_owner}" nix-supervise-tree-run-owned "${owned_arguments[@]}"
 else
-  exec nix-supervise-tree-run-owned "${tree_runtime_directory}"
+  exec nix-supervise-tree-run-owned "${owned_arguments[@]}"
 fi
