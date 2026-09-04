@@ -22,6 +22,10 @@ let
 
     homeManagerModules.default = import ./modules/home-manager.nix;
 
+    # Portable modules for module systems other than NixOS, nix-darwin, and
+    # Home Manager; see lib.evalSystemServices for a standalone evaluator.
+    modules.systemServices = import ./modules/system-services.nix;
+
     nixosModules = {
       hostAdapter = import ./modules/nixos-host-adapter.nix;
       homeManagerServices = import ./modules/nixos-home-manager-services.nix;

@@ -173,6 +173,31 @@ nix-supervise-apply-current
 You can replace `nix-supervise-tree-run` with another compatible s6 scan
 manager.
 
+### System services without NixOS
+
+Hosts with their own module system, such as a container image whose init is
+an s6 tree, evaluate `modules.systemServices` directly through
+`lib.evalSystemServices`:
+
+```nix
+let
+  evaluation = nix-supervise.lib.evalSystemServices {
+    inherit pkgs;
+    modules = [
+      {
+        supervision.system.stateDirectory = "/data/supervision";
+        supervision.system.services.web.process.argv = [ "${pkgs.python3}/bin/python3" "-m" "http.server" ];
+      }
+    ];
+  };
+in
+evaluation.config.supervision.system.applyPackage
+```
+
+The apply package populates a root-owned fixed tree at
+`supervision.system.tree.runtimeDirectory` once the host has started it with
+`nix-supervise-tree-run fixed root <directory>`.
+
 Do not declare the same user's services in both Home Manager and the host
 configuration. Either one must own that user's complete service set.
 

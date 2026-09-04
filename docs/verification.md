@@ -9,7 +9,8 @@ Cross-platform checks cover:
 - Nix source formatting and shellcheck without suppressed findings;
 - ACL reconciler unit tests for validation, policy ordering, exact ACLs, and
   symlink/path safety;
-- tree-runner validation and an end-to-end s6/s6-rc lifecycle.
+- tree-runner validation and an end-to-end s6/s6-rc lifecycle;
+- standalone system-scope evaluation.
 
 Linux additionally evaluates NixOS modules and runs a `microvm.nix` guest that
 exercises real cross-account ACL behavior. Linux hosts use QEMU. Supported
