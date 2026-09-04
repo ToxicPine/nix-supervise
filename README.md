@@ -170,8 +170,10 @@ nix-supervise-tree-run user "$USER" /run/nix-supervise/users &
 nix-supervise-apply-current
 ```
 
-You can replace `nix-supervise-tree-run` with another compatible s6 scan
-manager.
+`nix-supervise-tree-run -n FD` writes one newline to descriptor `FD` when the
+scan answers, the s6 readiness convention, so a supervising s6 service can
+declare `notification-fd` instead of polling. You can replace
+`nix-supervise-tree-run` with another compatible s6 scan manager.
 
 ### System services without NixOS
 
