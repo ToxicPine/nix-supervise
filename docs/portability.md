@@ -15,6 +15,10 @@ Rendering, s6-rc, apply semantics, waiters, and the tree contract are shared.
 
 Host managers supervise one outer tree, not individual services. System units
 and LaunchDaemons work without a login; user units and LaunchAgents do not.
+When the host is itself an s6 tree, as in a container, the same tree
+description renders as a longrun and an apply oneshot of the parent tree
+through `lib.hostAdapter.renderS6Services`, and the runner reports readiness
+on a notification descriptor instead of being polled.
 
 Tree and apply jobs resolve through `/run/current-system`. Service-only
 switches keep the scan alive while the apply job's bundle/account fingerprint

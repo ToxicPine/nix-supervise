@@ -11,7 +11,7 @@ Cross-platform checks cover:
   symlink/path safety;
 - tree-runner validation, readiness notification, and an end-to-end s6/s6-rc
   lifecycle;
-- standalone system-scope evaluation.
+- standalone system-scope evaluation and the s6-rc host adapter rendering.
 
 Linux additionally evaluates NixOS modules and runs a `microvm.nix` guest that
 exercises real cross-account ACL behavior. Linux hosts use QEMU. Supported

@@ -103,6 +103,79 @@ in
         ${lib.escapeShellArgs tree.applyCommand}
     '';
 
+  # Render a host tree as services of a parent s6-rc tree: a longrun for the
+  # runner, ready when the scan answers, and a oneshot that runs the
+  # generation-bound apply command once the tree is ready. This is the s6
+  # counterpart of the systemd and launchd adapters, for hosts whose init is
+  # itself an s6 tree, such as containers.
+  renderS6Services =
+    {
+      treeName,
+      tree,
+      treeRunner,
+      treeDependencies ? { },
+      applyDependencies ? { },
+      applyTimeoutMs ? 0,
+    }:
+    let
+      treeService = "tree-${treeName}";
+      applyService = "apply-${treeName}";
+      environmentArguments =
+        environment: lib.mapAttrsToList (name: value: "${name}=${value}") environment;
+      applyScript = pkgs.writeShellScript "nix-supervise-s6-apply-${treeName}" ''
+        set -euo pipefail
+        ${runtimeDirectoryAssignment tree}
+        exec ${treeRunner}/bin/nix-supervise-tree-apply-as \
+          ${lib.escapeShellArg tree.owner} \
+          "$tree_runtime_directory" \
+          ${lib.escapeShellArgs tree.applyCommand}
+      '';
+    in
+    {
+      inherit applyService treeService;
+
+      services = {
+        ${treeService} = {
+          process.argv = [
+            "${pkgs.coreutils}/bin/env"
+            "NIX_SUPERVISE_SHUTDOWN_TIMEOUT_MS=${toString tree.shutdownTimeoutMs}"
+            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString tree.startTimeoutMs}"
+            "${treeRunner}/bin/nix-supervise-tree-run"
+            "-n"
+            "3"
+            tree.runtime.kind
+            tree.owner
+            tree.runtime.location
+          ];
+          s6 = {
+            notificationFd = 3;
+            dependencies = treeDependencies;
+            timeoutUp = tree.startTimeoutMs + 10000;
+            # The runner performs its own ordered shutdown inside its window;
+            # escalate only after that has clearly failed.
+            timeoutDown = tree.shutdownTimeoutMs + 20000;
+            timeoutKill = tree.shutdownTimeoutMs + 10000;
+          };
+        };
+
+        ${applyService} = {
+          process.argv = [
+            "${pkgs.coreutils}/bin/env"
+            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString tree.startTimeoutMs}"
+          ]
+          ++ environmentArguments tree.applyEnvironment
+          ++ [ (toString applyScript) ];
+          s6 = {
+            type = "oneshot";
+            timeoutUp = applyTimeoutMs;
+            dependencies = applyDependencies // {
+              ${treeService} = { };
+            };
+          };
+        };
+      };
+    };
+
   treeFromContract =
     {
       contract,
