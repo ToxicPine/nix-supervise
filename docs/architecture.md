@@ -33,7 +33,7 @@ The host does not discover profiles or choose bundles.
 | Portable schema and renderer | Service definitions, stable names, s6-rc graph, scripts, manifest | Host boot or process supervision |
 | Tree runner | Runtime boundary, scan readiness and its notification, runtime-epoch cleanup, ordered tree shutdown | Desired service set |
 | Apply program | Per-tree serialization, database initialization/update, staged inputs, ACL reconciliation, exact target transition | Starting the outer scan or selecting boot intent |
-| Host adapter | systemd/launchd wiring for the outer tree and generation-bound apply command | Individual service units |
+| Host adapter | systemd, launchd, or parent s6-rc wiring for the outer tree and generation-bound apply command | Individual service units |
 | s6/s6-rc | Child process supervision, readiness, graph transitions, reverse-order shutdown | Nix generation selection |
 
 Home Manager consumes the same tree contract as host-native modules and does

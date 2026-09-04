@@ -331,6 +331,47 @@ let
     assert !(builtins.tryEval rejected.config.supervision.system.applyPackage.drvPath).success;
     mkEvaluationCheck "nix-supervise-standalone-system-services-evaluation";
 
+  s6HostAdapterEvaluation =
+    let
+      rendered = hostAdapterLibrary.renderS6Services {
+        treeName = "alice";
+        treeRunner = projectPackages.treeRunner;
+        tree = {
+          owner = "alice";
+          runtime = {
+            kind = "user";
+            location = "/run/nix-supervise/users";
+          };
+          applyCommand = [ "/run/current-system/sw/bin/nix-supervise-user-alice-apply-current" ];
+          applyEnvironment.HOME = "/home/alice";
+          applyTriggers = [ ];
+          shutdownTimeoutMs = 30000;
+          startTimeoutMs = 30000;
+        };
+        applyDependencies.nix-daemon = { };
+      };
+      evaluation = self.lib.evalSystemServices {
+        inherit pkgs;
+        modules = [ { supervision.system.services = rendered.services; } ];
+      };
+      treeService = evaluation.config.supervision.system.services.${rendered.treeService};
+      applyService = evaluation.config.supervision.system.services.${rendered.applyService};
+    in
+    assert rendered.treeService == "tree-alice";
+    assert rendered.applyService == "apply-alice";
+    assert lib.elem "-n" treeService.process.argv;
+    assert treeService.s6.notificationFd == 3;
+    assert treeService.s6.timeoutKill == 40000;
+    assert applyService.s6.type == "oneshot";
+    assert applyService.s6.timeoutUp == 0;
+    assert lib.elem "HOME=/home/alice" applyService.process.argv;
+    assert
+      builtins.attrNames applyService.s6.dependencies == [
+        "nix-daemon"
+        "tree-alice"
+      ];
+    mkEvaluationCheck "nix-supervise-s6-host-adapter-evaluation";
+
   nixosEvaluation =
     let
       configuration = nixpkgs.lib.nixosSystem {
@@ -675,6 +716,7 @@ let
     host-adapter-validation = hostAdapterValidation;
     inherit lifecycle;
     manifest-graph-evaluation = manifestGraphEvaluation;
+    s6-host-adapter-evaluation = s6HostAdapterEvaluation;
     standalone-system-services-evaluation = standaloneSystemServicesEvaluation;
     inherit (projectPackages) runtimeTools;
     schema-validation = schemaValidation;
