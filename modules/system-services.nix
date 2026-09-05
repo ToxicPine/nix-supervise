@@ -89,7 +89,8 @@ in
     producer = mkOption {
       type = types.str;
       default = "system";
-      description = "Producer kind recorded in the service manifest; apply warns when it changes.";
+      internal = true;
+      description = "Host integration provenance recorded in the service manifest.";
     };
 
     tree = {

@@ -175,11 +175,11 @@ scan answers, the s6 readiness convention, so a supervising s6 service can
 declare `notification-fd` instead of polling. You can replace
 `nix-supervise-tree-run` with another compatible s6 scan manager.
 
-### System services without NixOS
+### A root service generation for an s6 container
 
-Hosts with their own module system, such as a container image whose init is
-an s6 tree, evaluate `modules.systemServices` directly through
-`lib.evalSystemServices`:
+A container can compile its root service generation without evaluating NixOS.
+`lib.evalSystemServices` evaluates the portable system-services module and
+checks its assertions:
 
 ```nix
 let
@@ -205,6 +205,15 @@ ready when its scan answers, and a oneshot that runs the generation-bound
 apply command. It is the s6 counterpart of the systemd and launchd adapters.
 On parent-generation updates, a changed apply command, environment, or
 `applyTriggers` reruns that oneshot without restarting the child scan.
+Changes to the runner itself, including its runtime location, restart the
+runner and reapply the child generation.
+
+The container supplies accounts, home directories (including `/var/empty`
+for the default root service working directory), boot-time generation
+selection, and Home Manager activation policy. It can make the child runner
+depend on home provisioning and its apply oneshot depend on a ready Nix
+daemon. These helpers compile and connect the services; the container still
+owns its init and shutdown integration.
 
 Do not declare the same user's services in both Home Manager and the host
 configuration. Either one must own that user's complete service set.
