@@ -1,6 +1,6 @@
 # Evaluate system-scope services outside NixOS: a container image, a
 # hand-rolled host, or a test. Returns the evaluated configuration; failed
-# assertions throw and warnings are shown when the apply package is forced.
+# assertions throw and warnings are shown when the configuration is accessed.
 {
   pkgs,
   modules,
@@ -53,12 +53,8 @@ let
 in
 evaluated
 // {
-  config = evaluated.config // {
-    supervision = evaluated.config.supervision // {
-      system = evaluated.config.supervision.system // {
-        applyPackage = checked evaluated.config.supervision.system.applyPackage;
-        serviceBundle = checked evaluated.config.supervision.system.serviceBundle;
-      };
-    };
-  };
+  # Check at the configuration boundary: downstream modules can derive their
+  # own outputs from applyPackage or serviceBundle inside the module fixpoint.
+  # Wrapping only those two exported attributes would leave such outputs unchecked.
+  config = checked evaluated.config;
 }

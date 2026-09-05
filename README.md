@@ -203,6 +203,8 @@ from that one, `lib.hostAdapter.renderS6Services` renders a host-adapter tree
 description as two services of the parent tree: a longrun for the runner,
 ready when its scan answers, and a oneshot that runs the generation-bound
 apply command. It is the s6 counterpart of the systemd and launchd adapters.
+On parent-generation updates, a changed apply command, environment, or
+`applyTriggers` reruns that oneshot without restarting the child scan.
 
 Do not declare the same user's services in both Home Manager and the host
 configuration. Either one must own that user's complete service set.

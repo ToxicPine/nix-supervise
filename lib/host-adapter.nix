@@ -122,14 +122,21 @@ in
       applyService = "apply-${treeName}";
       environmentArguments =
         environment: lib.mapAttrsToList (name: value: "${name}=${value}") environment;
-      applyScript = pkgs.writeShellScript "nix-supervise-s6-apply-${treeName}" ''
-        set -euo pipefail
-        ${runtimeDirectoryAssignment tree}
-        exec ${treeRunner}/bin/nix-supervise-tree-apply-as \
-          ${lib.escapeShellArg tree.owner} \
-          "$tree_runtime_directory" \
-          ${lib.escapeShellArgs tree.applyCommand}
-      '';
+      applyScript =
+        (pkgs.writeShellScript "nix-supervise-s6-apply-${treeName}" ''
+          set -euo pipefail
+          ${runtimeDirectoryAssignment tree}
+          exec ${treeRunner}/bin/nix-supervise-tree-apply-as \
+            ${lib.escapeShellArg tree.owner} \
+            "$tree_runtime_directory" \
+            ${lib.escapeShellArgs tree.applyCommand}
+        '').overrideAttrs
+          {
+            # Triggers need not occur in applyCommand (which may use a stable
+            # profile path). Include them in the derivation identity and closure
+            # so a changed trigger changes the apply service's definition.
+            inherit (tree) applyTriggers;
+          };
     in
     {
       inherit applyService treeService;
@@ -167,6 +174,7 @@ in
           ++ [ (toString applyScript) ];
           s6 = {
             type = "oneshot";
+            restartOnChange = true;
             timeoutUp = applyTimeoutMs;
             dependencies = applyDependencies // {
               ${treeService} = { };

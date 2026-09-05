@@ -300,9 +300,25 @@ let
 
   standaloneSystemServicesEvaluation =
     let
+      generationModule =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        {
+          options.generation = lib.mkOption { type = lib.types.package; };
+          config.generation = pkgs.runCommand "standalone-system-generation" { } ''
+            mkdir -p "$out/bin"
+            ln -s ${config.supervision.system.applyPackage}/bin/nix-supervise-system-apply-current "$out/bin/apply"
+            ln -s ${config.supervision.system.serviceBundle} "$out/service-bundle"
+          '';
+        };
       evaluation = self.lib.evalSystemServices {
         inherit pkgs;
         modules = [
+          generationModule
           {
             supervision.system = {
               stateDirectory = "/data/supervision";
@@ -318,7 +334,22 @@ let
       rejected = self.lib.evalSystemServices {
         inherit pkgs;
         modules = [
+          generationModule
           { supervision.system.tree.runtimeDirectory = "/run/nix-supervise/users/system"; }
+        ];
+      };
+      rejectedByModule = self.lib.evalSystemServices {
+        inherit pkgs;
+        modules = [
+          generationModule
+          {
+            assertions = [
+              {
+                assertion = false;
+                message = "invalid downstream configuration";
+              }
+            ];
+          }
         ];
       };
     in
@@ -329,11 +360,14 @@ let
       lib.getExe' systemConfiguration.applyPackage "nix-supervise-system-apply-current"
     );
     assert !(builtins.tryEval rejected.config.supervision.system.applyPackage.drvPath).success;
+    assert (builtins.tryEval evaluation.config.generation.drvPath).success;
+    assert !(builtins.tryEval rejected.config.generation.drvPath).success;
+    assert !(builtins.tryEval rejectedByModule.config.generation.drvPath).success;
     mkEvaluationCheck "nix-supervise-standalone-system-services-evaluation";
 
   s6HostAdapterEvaluation =
     let
-      rendered = hostAdapterLibrary.renderS6Services {
+      adapterArguments = {
         treeName = "alice";
         treeRunner = projectPackages.treeRunner;
         tree = {
@@ -350,6 +384,7 @@ let
         };
         applyDependencies.nix-daemon = { };
       };
+      rendered = hostAdapterLibrary.renderS6Services adapterArguments;
       evaluation = self.lib.evalSystemServices {
         inherit pkgs;
         modules = [ { supervision.system.services = rendered.services; } ];
@@ -363,6 +398,7 @@ let
     assert treeService.s6.notificationFd == 3;
     assert treeService.s6.timeoutKill == 40000;
     assert applyService.s6.type == "oneshot";
+    assert applyService.s6.restartOnChange;
     assert applyService.s6.timeoutUp == 0;
     assert lib.elem "HOME=/home/alice" applyService.process.argv;
     assert
@@ -371,6 +407,55 @@ let
         "tree-alice"
       ];
     mkEvaluationCheck "nix-supervise-s6-host-adapter-evaluation";
+
+  s6HostAdapterRefresh =
+    let
+      triggerA = pkgs.writeText "host-apply-trigger" "first generation";
+      triggerB = pkgs.writeText "host-apply-trigger" "second generation";
+      mkBundle =
+        command: trigger:
+        (self.lib.evalSystemServices {
+          inherit pkgs;
+          modules = [
+            {
+              supervision.system.services =
+                (hostAdapterLibrary.renderS6Services {
+                  treeName = "alice";
+                  treeRunner = projectPackages.treeRunner;
+                  tree = {
+                    owner = "alice";
+                    runtime = {
+                      kind = "user";
+                      location = "/run/nix-supervise/users";
+                    };
+                    applyCommand = [ command ];
+                    applyEnvironment = { };
+                    applyTriggers = [ trigger ];
+                    shutdownTimeoutMs = 30000;
+                    startTimeoutMs = 30000;
+                  };
+                }).services;
+            }
+          ];
+        }).config.supervision.system.serviceBundle;
+      original = mkBundle "/run/current-system/bin/apply-child" triggerA;
+      changedTrigger = mkBundle "/run/current-system/bin/apply-child" triggerB;
+      changedCommand = mkBundle "/run/current-system/bin/apply-child-v2" triggerA;
+    in
+    pkgs.runCommand "nix-supervise-s6-host-adapter-refresh" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      # Check the actual renderer/apply contract: child activation must restart,
+      # while a change to its generation must leave the supervising scan alone.
+      for updated in ${changedTrigger} ${changedCommand}; do
+        jq -e --slurpfile previous ${original}/manifest.json '
+          def service($name): .services[] | select(.optionPath == $name);
+          (service("apply-alice") | .restartOnChange) and
+          ((service("apply-alice") | .definitionHash) !=
+           ($previous[0] | service("apply-alice") | .definitionHash)) and
+          (service("tree-alice") == ($previous[0] | service("tree-alice")))
+        ' "$updated/manifest.json"
+      done
+      touch "$out"
+    '';
 
   nixosEvaluation =
     let
@@ -717,6 +802,7 @@ let
     inherit lifecycle;
     manifest-graph-evaluation = manifestGraphEvaluation;
     s6-host-adapter-evaluation = s6HostAdapterEvaluation;
+    s6-host-adapter-refresh = s6HostAdapterRefresh;
     standalone-system-services-evaluation = standaloneSystemServicesEvaluation;
     inherit (projectPackages) runtimeTools;
     schema-validation = schemaValidation;
