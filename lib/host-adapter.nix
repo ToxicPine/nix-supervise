@@ -118,6 +118,17 @@ in
       applyTimeoutMs ? 0,
     }:
     let
+      # Apply the same defaults as the systemd/launchd adapters, including
+      # descriptions returned directly by treeFromContract.
+      treeConfig =
+        (lib.evalModules {
+          modules = [
+            {
+              options.trees = mkOption { type = types.attrsOf treeType; };
+              config.trees.${treeName} = tree;
+            }
+          ];
+        }).config.trees.${treeName};
       treeService = "tree-${treeName}";
       applyService = "apply-${treeName}";
       environmentArguments =
@@ -125,17 +136,17 @@ in
       applyScript =
         (pkgs.writeShellScript "nix-supervise-s6-apply-${treeName}" ''
           set -euo pipefail
-          ${runtimeDirectoryAssignment tree}
+          ${runtimeDirectoryAssignment treeConfig}
           exec ${treeRunner}/bin/nix-supervise-tree-apply-as \
-            ${lib.escapeShellArg tree.owner} \
+            ${lib.escapeShellArg treeConfig.owner} \
             "$tree_runtime_directory" \
-            ${lib.escapeShellArgs tree.applyCommand}
+            ${lib.escapeShellArgs treeConfig.applyCommand}
         '').overrideAttrs
           {
             # Triggers need not occur in applyCommand (which may use a stable
-            # profile path). Include them in the derivation identity and closure
+            # profile path). Include them in the derivation identity
             # so a changed trigger changes the apply service's definition.
-            inherit (tree) applyTriggers;
+            inherit (treeConfig) applyTriggers;
           };
     in
     {
@@ -145,32 +156,36 @@ in
         ${treeService} = {
           process.argv = [
             "${pkgs.coreutils}/bin/env"
-            "NIX_SUPERVISE_SHUTDOWN_TIMEOUT_MS=${toString tree.shutdownTimeoutMs}"
-            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString tree.startTimeoutMs}"
+            "NIX_SUPERVISE_SHUTDOWN_TIMEOUT_MS=${toString treeConfig.shutdownTimeoutMs}"
+            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString treeConfig.startTimeoutMs}"
             "${treeRunner}/bin/nix-supervise-tree-run"
             "-n"
             "3"
-            tree.runtime.kind
-            tree.owner
-            tree.runtime.location
+            treeConfig.runtime.kind
+            treeConfig.owner
+            treeConfig.runtime.location
           ];
           s6 = {
             notificationFd = 3;
+            restartOnChange = true;
             dependencies = treeDependencies;
-            timeoutUp = tree.startTimeoutMs + 10000;
+            timeoutUp = treeConfig.startTimeoutMs + 10000;
             # The runner performs its own ordered shutdown inside its window;
             # escalate only after that has clearly failed.
-            timeoutDown = tree.shutdownTimeoutMs + 20000;
-            timeoutKill = tree.shutdownTimeoutMs + 10000;
+            timeoutDown = treeConfig.shutdownTimeoutMs + 20000;
+            timeoutKill = treeConfig.shutdownTimeoutMs + 10000;
+            # The scan is a child of the shell runner. Escalating against the
+            # shell alone would leave a stuck scan holding its directory lock.
+            killProcessGroup = true;
           };
         };
 
         ${applyService} = {
           process.argv = [
             "${pkgs.coreutils}/bin/env"
-            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString tree.startTimeoutMs}"
+            "NIX_SUPERVISE_START_TIMEOUT_MS=${toString treeConfig.startTimeoutMs}"
           ]
-          ++ environmentArguments tree.applyEnvironment
+          ++ environmentArguments treeConfig.applyEnvironment
           ++ [ (toString applyScript) ];
           s6 = {
             type = "oneshot";

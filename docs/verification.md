@@ -22,6 +22,15 @@ stops a sandboxed native-Darwin s6 tree with the patched stack.
 The MicroVM is a flake-only check. Non-flake imports do not pin or expose the
 test-only `microvm.nix` dependency.
 
+The Linux `s6-host-adapter-lifecycle` check runs a root-owned parent and child
+tree in a disposable `vmTools` Linux guest. It checks activation ordering,
+failed activation and recovery, apply-only updates preserving PIDs,
+runtime-directory changes, child removal, ordered parent shutdown, and release of a stalled empty scan
+after process-group escalation. A private Nix database lets the apply program
+create GC roots without recursive Nix. This tests same-owner tree composition;
+cross-account privilege enforcement belongs to the MicroVM test. It does not
+test forced teardown of arbitrary daemons that create separate sessions.
+
 The Linux guest cannot exercise launchd, macOS ACLs, or Darwin binaries. The
 native checks and focused unit tests therefore cover distinct paths rather
 than duplicate the MicroVM lifecycle test.

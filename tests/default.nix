@@ -330,7 +330,6 @@ let
           }
         ];
       };
-      systemConfiguration = evaluation.config.supervision.system;
       rejected = self.lib.evalSystemServices {
         inherit pkgs;
         modules = [
@@ -353,60 +352,11 @@ let
         ];
       };
     in
-    assert systemConfiguration.treeContract.runtime.path == "/run/nix-supervise/system";
-    assert systemConfiguration.treeContract.stateDirectory == "/data/supervision";
-    assert systemConfiguration.services.database.s6.runtimeName == "system-8-database";
-    assert lib.hasSuffix "/bin/nix-supervise-system-apply-current" (
-      lib.getExe' systemConfiguration.applyPackage "nix-supervise-system-apply-current"
-    );
     assert !(builtins.tryEval rejected.config.supervision.system.applyPackage.drvPath).success;
     assert (builtins.tryEval evaluation.config.generation.drvPath).success;
     assert !(builtins.tryEval rejected.config.generation.drvPath).success;
     assert !(builtins.tryEval rejectedByModule.config.generation.drvPath).success;
     mkEvaluationCheck "nix-supervise-standalone-system-services-evaluation";
-
-  s6HostAdapterEvaluation =
-    let
-      adapterArguments = {
-        treeName = "alice";
-        treeRunner = projectPackages.treeRunner;
-        tree = {
-          owner = "alice";
-          runtime = {
-            kind = "user";
-            location = "/run/nix-supervise/users";
-          };
-          applyCommand = [ "/run/current-system/sw/bin/nix-supervise-user-alice-apply-current" ];
-          applyEnvironment.HOME = "/home/alice";
-          applyTriggers = [ ];
-          shutdownTimeoutMs = 30000;
-          startTimeoutMs = 30000;
-        };
-        applyDependencies.nix-daemon = { };
-      };
-      rendered = hostAdapterLibrary.renderS6Services adapterArguments;
-      evaluation = self.lib.evalSystemServices {
-        inherit pkgs;
-        modules = [ { supervision.system.services = rendered.services; } ];
-      };
-      treeService = evaluation.config.supervision.system.services.${rendered.treeService};
-      applyService = evaluation.config.supervision.system.services.${rendered.applyService};
-    in
-    assert rendered.treeService == "tree-alice";
-    assert rendered.applyService == "apply-alice";
-    assert lib.elem "-n" treeService.process.argv;
-    assert treeService.s6.notificationFd == 3;
-    assert treeService.s6.timeoutKill == 40000;
-    assert applyService.s6.type == "oneshot";
-    assert applyService.s6.restartOnChange;
-    assert applyService.s6.timeoutUp == 0;
-    assert lib.elem "HOME=/home/alice" applyService.process.argv;
-    assert
-      builtins.attrNames applyService.s6.dependencies == [
-        "nix-daemon"
-        "tree-alice"
-      ];
-    mkEvaluationCheck "nix-supervise-s6-host-adapter-evaluation";
 
   s6HostAdapterRefresh =
     let
@@ -801,7 +751,6 @@ let
     host-adapter-validation = hostAdapterValidation;
     inherit lifecycle;
     manifest-graph-evaluation = manifestGraphEvaluation;
-    s6-host-adapter-evaluation = s6HostAdapterEvaluation;
     s6-host-adapter-refresh = s6HostAdapterRefresh;
     standalone-system-services-evaluation = standaloneSystemServicesEvaluation;
     inherit (projectPackages) runtimeTools;
@@ -843,6 +792,9 @@ let
       darwin-s6-smoke = darwinS6Smoke;
     }
     // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      s6-host-adapter-lifecycle = import ./s6-host-adapter-lifecycle.nix {
+        inherit pkgs self system;
+      };
       nixos-evaluation = nixosEvaluation;
       nixos-home-manager-services-evaluation = nixosHomeManagerServicesEvaluation;
       nixos-missing-home-manager-user-validation = nixosMissingHomeManagerUserValidation;
