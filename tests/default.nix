@@ -334,7 +334,12 @@ let
         inherit pkgs;
         modules = [
           generationModule
-          { supervision.system.tree.runtimeDirectory = "/run/nix-supervise/users/system"; }
+          (
+            { config, ... }:
+            {
+              supervision.system.tree.runtimeDirectory = "${config.supervision.userRuntimeRoot}/system";
+            }
+          )
         ];
       };
       rejectedByModule = self.lib.evalSystemServices {
